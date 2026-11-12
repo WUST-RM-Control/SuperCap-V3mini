@@ -8,10 +8,11 @@
 #define __PROTECT_H
 
 #include "main.h"
-#include "params.h"
+#include "parameter.h"
 
 /* 故障位 */
-#define FLT_OC       0x0001u   /* 过流：>=18A 或 ADC 饱和 */
+#define FLT_OC       0x0001u   /* 过流：>=OC_TRIP_A 持续 4 拍
+                                  （CFG_OC_PROTECT=0 时该位不再置位） */
 #define FLT_OV       0x0002u   /* 母线过压 V_A > 32V */
 #define FLT_HW_OV    0x0004u   /* 电容物理极限 26.5V（仅上报，PWM 保持以继续泄放） */
 #define FLT_OFFLINE  0x0008u   /* 底盘离线 V_A < 18V */
@@ -19,9 +20,15 @@
 #define FLT_COMM     0x0020u   /* 通信超时 */
 #define FLT_TICK     0x0040u   /* 控制节拍丢失（ADC DMA 停了） */
 #define FLT_LOCK     0x0080u   /* 硬锁：窗口内跳闸太多次，只能断电复位 */
+#define FLT_CALIB    0x0100u   /* 未标定：芯片 UID 不在 calib.c 的标定表里（红灯常亮） */
 
-/* 需要 PWM 立即关断的故障 */
-#define FLT_TRIP_MASK  (FLT_OC | FLT_OV | FLT_OFFLINE | FLT_SENSOR | FLT_TICK | FLT_LOCK)
+/* 需要 PWM 立即关断的故障。
+   FLT_CALIB 由 CFG_CALIB_REQUIRED 决定要不要拦：1 = 未标定不许使能；0 = 只报警。 */
+#if (CFG_CALIB_REQUIRED == 1)
+  #define FLT_TRIP_MASK  (FLT_OC | FLT_OV | FLT_OFFLINE | FLT_SENSOR | FLT_TICK | FLT_LOCK | FLT_CALIB)
+#else
+  #define FLT_TRIP_MASK  (FLT_OC | FLT_OV | FLT_OFFLINE | FLT_SENSOR | FLT_TICK | FLT_LOCK)
+#endif
 
 /* 计入“窗口内跳闸 N 次 -> 硬锁”的故障。只有**功率级真故障**才配得上硬锁：
      - 不含 FLT_OFFLINE：V_A<18V 是正常工况（母线未上电/没接电池），

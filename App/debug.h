@@ -8,12 +8,9 @@
 #define __DEBUG_H
 
 #include "main.h"
-#include "params.h"
+#include "parameter.h"
 
-/* JustFloat 最大通道数（缓冲按此分配：最大帧 = N*4 + 4 字节）
-   14 通道 = 56B + 4B 帧尾 = 60B/帧；1 kHz 下 60 kB/s，USART2 1 Mbps(100 kB/s)
-   占 60%，仍在安全范围（Tools/check_params.py 的 A25 会校验带宽）。 */
-#define DEBUG_JF_MAX_CH    14u
+/* DEBUG_JF_MAX_CH（最大通道数 = 14，缓冲按此分配）见 parameter.h */
 
 void Debug_Init(void);
 void Debug_Request(void);      /* 100 Hz 任务里置位，主循环消费 */

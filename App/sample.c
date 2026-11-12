@@ -12,7 +12,7 @@
   *
   *  过流保护不在这里：ADC 模拟看门狗(AWD)已取消，改由 protect.c 在
   *  21.25 kHz 控制中断里做软件限流 + 持续越限跳闸（OC_TRIP_TICKS 拍）。
-  *  这样阈值/回差全部可在 params.h 里改，不依赖写入时机。
+  *  这样阈值/回差全部可在 parameter.h 里改，不依赖写入时机。
   ******************************************************************************
   */
 #include "sample.h"
@@ -25,12 +25,7 @@ volatile uint16_t Sample_Raw[CH_NUM][N_AVG];
 /* adc.c 中为全局句柄，可直接引用 */
 extern DMA_HandleTypeDef hdma_adc1;
 
-/* 电感电流重构时占空比的下限，避免小占空比把噪声放大 */
-#define D_MIN_EST       0.25f
-
-/* 显示用块平均的窗口（拍）：21 拍 ≈ 1 ms，
-   正好是台架上“恒压负载与变换器对打”产生的 1 kHz 脉动的一个整周期。 */
-#define SAMPLE_AVG_N    21u
+/* D_MIN_EST / SAMPLE_AVG_N 见 parameter.h */
 
 void Sample_Init(void)
 {
@@ -127,8 +122,6 @@ void Sample_Update(const float D_A, const float D_B)
     for (i = 0; i < CH_NUM; i++)
     {
         code[i] = Sample_BlockMean(i);
-        if (code[i] >= OC_ADC_SAT) { Smp.sat |= (uint16_t)(1u << i); }
-        else                       { Smp.sat &= (uint16_t)~(1u << i); }
     }
 
     /* 电压：raw * (3.3/4096 * 11) * kV */

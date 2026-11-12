@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-App/params.h 参数静态审计
+App/parameter.h 参数静态审计
 
 编译器不会报"参数顺序错了"，但这些错误只会在台架上暴露。本脚本把
-params.h 的宏解析出来，检查物理/逻辑约束与推导值，输出一张审计表。
+parameter.h 的宏解析出来，检查物理/逻辑约束与推导值，输出一张审计表。
 
 运行：python Tools/check_params.py
 """
@@ -12,7 +12,7 @@ import math
 import re
 import sys
 
-SRC = 'App/params.h'
+SRC = 'App/parameter.h'
 OUT = sys.stdout
 sys.stdout = io.open('Tools/param_audit.txt', 'w', encoding='utf-8', newline='\n')
 
@@ -30,6 +30,7 @@ def load():
         name, expr = m.group(1), m.group(2)
         expr = expr.replace('f', '') if re.fullmatch(r'[\d.]+f', expr) else expr
         expr = re.sub(r'(\d)f\b', r'\1', expr)
+        expr = re.sub(r'(\d)[uU]\b', r'\1', expr)
         try:
             env[name] = eval(expr, {'__builtins__': {}}, dict(env, **{'math': math}))
         except Exception:
@@ -79,10 +80,11 @@ chk('A4', val('V_OV_UNLOCK') < val('V_OV_TRIP') - val('V_OV_HYST'),
     'V_OV_UNLOCK=%.2f < %.2f' % (val('V_OV_UNLOCK'), val('V_OV_TRIP') - val('V_OV_HYST')))
 
 # ---------------- 5. 过流阈值落在传感器量程内 ----------------
+# INA240 正摆幅：数据手册 vs VS+ 轨 典型 50 mV、最大 200 mV（@3.3 V 供电）
+#   -> 保证能到 3.10 V，典型 3.25 V；4 mΩ x 20 V/V = 0.08 V/A
 adc_full_a = (3.3 - 1.65) / (0.004 * 20)
-# INA240 正摆幅上限 ≈ VS-0.2V=3.1V，worst case 3.0V
-ina_pos_typ = (3.10 - 1.65) / (0.004 * 20)
-ina_pos_min = (3.00 - 1.65) / (0.004 * 20)
+ina_pos_typ = (3.25 - 1.65) / (0.004 * 20)
+ina_pos_min = (3.10 - 1.65) / (0.004 * 20)
 chk('A5', val('OC_TRIP_A') < ina_pos_min, '过流阈值低于 INA240 正摆幅 worst case',
     'OC=%.1fA < %.1fA（typ %.1fA，ADC 满量程 %.1fA）'
     % (val('OC_TRIP_A'), ina_pos_min, ina_pos_typ, adc_full_a))
@@ -151,10 +153,12 @@ ticks = val('COMM_TIMEOUT_MS') / 10.0
 chk('A16', abs(ticks - round(ticks)) < 0.01, '通信超时能被 100Hz 任务整除',
     '%d ms / 10 ms = %d 拍' % (val('COMM_TIMEOUT_MS'), ticks))
 
-# ---------------- 17. 软件限流阈值 ----------------
+# ---------------- 17. 软件限流 / 跳闸阈值 ----------------
+# 限流点先动作（压占空比），跳闸点兜在后面（限流压不住时才锁存关断）；
+# 两者都必须落在 INA240 的保证量程内，否则削顶后读数到不了阈值。
 chk('A17', val('I_LIM_RELEASE') < val('I_LIM_SOFT') < val('OC_TRIP_A') < ina_pos_min
             and 0 < val('U_LIM_BACK') < val('U_LIM'),
-    '软件限流阈值有序（回差<限流<跳闸<INA240 摆幅）',
+    '保护阈值有序（回差<限流<跳闸<INA240 量程）',
     'I_LIM_RELEASE=%.1f < I_LIM_SOFT=%.1f < OC_TRIP_A=%.1f < %.2fA；U_LIM_BACK=%.3f < U_LIM=%.3f'
     % (val('I_LIM_RELEASE'), val('I_LIM_SOFT'), val('OC_TRIP_A'), ina_pos_min,
        val('U_LIM_BACK'), val('U_LIM')))
@@ -168,10 +172,9 @@ ts = val('N_AVG') / val('F_SW')
 chk('A19', near(ts, 47.06e-6, 0.5e-6), '控制周期 = 16/340k',
     '%.2f us -> %.2f kHz' % (ts * 1e6, 1 / ts / 1000))
 
-# ---------------- 20. 过流饱和计数 ----------------
-ticks = val('OC_SAT_MS') * 21.25
-chk('A20', 40 <= ticks + 3.5 <= 49, 'OC_SAT_TICKS 与 2ms 一致（protect.c 取 43）',
-    '%.1f 拍 -> protect.c 写 43' % ticks)
+# ---------------- 20. （已删除）过流饱和计数 ----------------
+# 2026-11-12：ADC 码值饱和旁路已去掉，过流判据只剩"电流 ≥ OC_TRIP_A 持续 4 拍"。
+# 由 A5 保证 OC_TRIP_A 落在 INA240 的保证量程内，削顶后读数必然越限，不会漏跳。
 
 
 # ---------------- 21. .ioc 与生成代码一致性 ----------------
@@ -237,10 +240,9 @@ chk('A24', cal_rate == 'HRTIM_SINGLE_CALIBRATION',
 
 
 # ---------------- 25. 调试上报带宽 ----------------
-dbg_h    = read('App/debug.h')
 usart_c  = read('Core/Src/usart.c')
 
-n_ch = int(find(r'DEBUG_JF_MAX_CH\s+(\d+)u', dbg_h) or 0)
+n_ch = int(val('DEBUG_JF_MAX_CH') or 0)     # 宏已统一到 parameter.h
 baud = int(find(r'huart2\.Init\.BaudRate\s*=\s*(\d+);', usart_c) or 0)
 per  = val('CFG_DEBUG_PERIOD_MS')
 fps  = (1000.0 / per) if per else 0.0
@@ -251,9 +253,12 @@ chk('A25', cap > 0 and 0 < need < 0.9 * cap, '调试上报带宽够用',
     '%.0f Hz x %d B = %.1f kB/s ；链路 %d baud = %.1f kB/s（占 %.0f%%）'
     % (fps, fb, need / 1e3, baud, cap / 1e3, (need / cap * 100.0) if cap else 0.0))
 
+# ---------------- 26. （已删除）ADC 饱和旁路顺序 ----------------
+# 2026-11-12：饱和旁路整条删除，A26 随之作废。
+
 # ---------------- 输出 ----------------
 print('=' * 96)
-print('App/params.h 参数静态审计')
+print('App/parameter.h 参数静态审计')
 print('=' * 96)
 print('%-5s %-5s %-38s %s' % ('编号', '结果', '检查项', '数值'))
 print('-' * 96)

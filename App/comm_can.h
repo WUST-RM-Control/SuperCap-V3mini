@@ -8,7 +8,7 @@
 #define __COMM_CAN_H
 
 #include "main.h"
-#include "params.h"
+#include "parameter.h"
 
 typedef __PACKED_STRUCT
 {
@@ -16,7 +16,9 @@ typedef __PACKED_STRUCT
     uint16_t SuperCap_V_x100;    /* 电容电压 x100 */
     uint16_t Referee_P_x10;      /* 电管功率 x10（负值截 0） */
     uint16_t Chassis_P_x10;      /* 底盘功率 x10（负值截 0） */
-} Comm_Feedback_StructTypedef;   /* 7 字节，DLC 仍发 8（仅作文档参考，实际按字节组装） */
+    uint8_t  Status;             /* bit0-2 Ctrl.State；bit3 LCK / bit4 CAL / bit5 OC
+                                    / bit6 OV|HV / bit7 其它（离线|节拍|通信|传感器） */
+} Comm_Feedback_StructTypedef;   /* 8 字节，DLC = 8（实际按字节组装，本结构仅作文档） */
 
 void Comm_Can_Init(void);
 void Comm_Can_Send_Feedback(void);

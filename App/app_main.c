@@ -5,7 +5,7 @@
   ******************************************************************************
   */
 #include "app_main.h"
-#include "params.h"
+#include "parameter.h"
 #include "sample.h"
 #include "ctrl_core.h"
 #include "ctrl_isr.h"

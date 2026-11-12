@@ -7,8 +7,13 @@ float Power_A_I_Adjust  = 0.0f;
 float Power_B_I_Adjust  = 0.0f;
 float Referee_I_Adjust  = 0.0f;
 
+/* 1 = 芯片 UID 命中标定表；0 = 走默认值（未标定） */
+volatile uint8_t Calib_Found = 0;
+
 void Calib_Load(uint32_t UP_Board_ID)
 {
+    Calib_Found = 1;            /* 命中下面任何一条都算已标定，default 里再清 0 */
+
     switch(UP_Board_ID)
     {
         case 0x0029003D: //0
@@ -110,8 +115,9 @@ void Calib_Load(uint32_t UP_Board_ID)
             Referee_I_Adjust  = 0.02 - (-0.05637207);
             break;
         }
-        default: //默认
+        default: //默认（UID 不在表里：未标定）
         {
+            Calib_Found = 0;
             Power_A_V_Adjust  = 1.0f / 1.0f;
             Power_B_V_Adjust  = 1.0f / 1.0f;
             Power_A_I_Adjust  = 0 - (0);

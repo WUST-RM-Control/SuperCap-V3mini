@@ -10,10 +10,13 @@
   *  **不再使用 ADC 模拟看门狗**：它需要在“无转换进行中”时配置，写入时机稍错
   *  就会静默失效（实测回读 AWD1EN=0），且阀值只能落在寄存器里、不能回差。
   *  现在最快一级是 21.25 kHz 的软件限流：47us 发现越限并压制占空比，
-  *  持续 OC_TRIP_TICKS 拍才判故障关断，阀值/回差全部在 params.h 里可调。
+  *  持续 OC_TRIP_TICKS 拍才判故障关断，阀值/回差全部在 parameter.h 里可调。
   *
   *  立即关断类：过流、母线过压、离线、传感器、节拍丢失
   *  仅上报类  ：FLT_HW_OV（26.5V 物理极限）—— PWM 必须保持以继续 1A 泄放
+  *
+  *  过流两级各有一个开关（parameter.h）：CFG_OC_PROTECT 跳闸、CFG_OC_LIMIT 限流；
+  *  那是台架诊断开关，默认 1，上车不许关。
   *
   *  L1 / L2 分别持有自己的故障字，读取时合并，避免两个中断互相覆盖。
   ******************************************************************************
@@ -22,9 +25,9 @@
 #include "sample.h"
 #include "ctrl_core.h"
 #include "modulator.h"
+#include "calib.h"
 
-#define OC_SAT_TICKS    43u        /* 2 ms @21.25 kHz */
-#define RETRY_WIN_MS    10000u
+/* 所有阈值/回差/开关都在 parameter.h，这里不再本地定义 */
 
 volatile uint16_t Protect_Latched;
 
@@ -42,7 +45,6 @@ static volatile uint16_t FaultSlow;   /* L2 独占 */
 static volatile uint8_t  CurLimit;    /* L1：限流压制中（不是故障） */
 static volatile uint8_t  TickLost;    /* 1 kHz：控制节拍丢失（活故障） */
 static volatile uint8_t  HardLock;    /* 10 s 内 3 次过流 => 硬故障，只能断电 */
-static uint16_t SatTicks;
 static uint16_t OcTicks;
 static uint8_t  TripWas;              /* 上一次跳闸状态（用于数跳闸“边沿”） */
 static uint8_t  AnyTripWas;           /* 同上，但覆盖所有跳闸位（含 OFFLINE/TICK），只用于记录 */
@@ -61,7 +63,6 @@ void Protect_Init(void)
     CurLimit  = 0;
     TickLost  = 0;
     HardLock  = 0;
-    SatTicks  = 0;
     OcTicks   = 0;
     TripWas   = 0;
     AnyTripWas = 0;
@@ -80,6 +81,7 @@ uint16_t Protect_Get(void)
     uint16_t f = (uint16_t)(FaultFast | FaultSlow | Protect_Latched);
     if (TickLost) { f |= FLT_TICK; }
     if (HardLock) { f |= FLT_LOCK; }   /* 硬故障：Enable 上升沿也清不掉 */
+    if (!Calib_Found) { f |= FLT_CALIB; }   /* UID 不在标定表里：未标定 */
     return f;
 }
 
@@ -121,8 +123,9 @@ void Protect_Clear_Latched(void)
   *  两级：
   *    限流：变换器侧最大电流到 I_LIM_SOFT 就置 CurLimit，控制环只允许
   *          往减小 |I| 的方向动；回差 I_LIM_RELEASE 退出——只压制、不跳闸。
-  *    跳闸：持续 OC_TRIP_TICKS 拍越过 OC_TRIP_A（或 ADC 码值饱和 2ms）才锁存
-  *          FLT_OC 并关 PWM。单点噪声不会把板子打掉。
+  *    跳闸：持续 OC_TRIP_TICKS 拍越过 OC_TRIP_A 才锁存 FLT_OC 并关 PWM。
+  *          单点噪声不会把板子打掉。OC_TRIP_A 必须留在 INA240 保证量程内
+  *          （4 mΩ x 20 V/V，3.10 V -> 18.1 A），由 check_params 的 A5 卡住。
   *
   *  注意限流只看变换器侧（I_A / I_B / I_L）：I_Ref 是电管→底盘的母线总电流，
   *  开环时底盘电流也会流过 R77，拿它限流会误压制。跳闸仍然保留 I_Ref 判据。
@@ -131,7 +134,6 @@ void Protect_Fast(void)
 {
     uint16_t f = 0;
     float ia, ib, il, im;
-    uint8_t over = 0;
 
     ia = fabsf(Smp.I_A);
     ib = fabsf(Smp.I_B);
@@ -139,30 +141,38 @@ void Protect_Fast(void)
     im = (ia > ib) ? ia : ib;
     if (il > im) { im = il; }
 
-    /* ---- 软件限流（取代原 ADC 模拟看门狗） ---- */
+    /* ---- 软件限流（取代 ADC 模拟看门狗，开关 CFG_OC_LIMIT） ----
+       只压制占空比、不产生故障位；关闭后连压制也不做。 */
+#if (CFG_OC_LIMIT == 1)
     if (im >= I_LIM_SOFT)        { CurLimit = 1; }
     else if (im < I_LIM_RELEASE) { CurLimit = 0; }
+#else
+    CurLimit = 0;
+    (void)im;       /* 两个开关都关时 im 无人使用，避免 unused 警告 */
+#endif
 
-    /* ---- 过流跳闸 ---- */
-    if (im >= OC_TRIP_A || fabsf(Smp.I_Ref) >= OC_TRIP_A) { over = 1; }
+#if (CFG_OC_PROTECT == 1)
+    {
+        uint8_t over = 0;
 
-    /* ADC 码值饱和（含 INA240 摆幅上限）单独算 2 ms 防抖 */
-    if (Smp.sat & (uint16_t)((1u << CH_IA) | (1u << CH_IREF) | (1u << CH_IB)))
-    {
-        if (SatTicks < 0xFFFFu) { SatTicks++; }
-        if (SatTicks > OC_SAT_TICKS) { over = 1; }
-    }
-    else { SatTicks = 0; }
+        /* ---- 过流跳闸 ---- */
+        if (im >= OC_TRIP_A || fabsf(Smp.I_Ref) >= OC_TRIP_A) { over = 1; }
 
-    if (over)
-    {
-        if (OcTicks < 0xFFFFu) { OcTicks++; }
-        if (OcTicks >= (uint16_t)OC_TRIP_TICKS) { f |= FLT_OC; }
+        if (over)
+        {
+            if (OcTicks < 0xFFFFu) { OcTicks++; }
+            if (OcTicks >= (uint16_t)OC_TRIP_TICKS) { f |= FLT_OC; }
+        }
+        else
+        {
+            OcTicks = 0;
+        }
     }
-    else
-    {
-        OcTicks = 0;
-    }
+#else
+    /* CFG_OC_PROTECT=0：过流跳闸关闭，计数清零，避免开关来回切时残留计数。
+       上面那级 15 A 软件限流不受影响，仍然在压占空比。 */
+    OcTicks = 0;
+#endif
 
     /* ---- 过压：分两级，避免"关断导致泄放停摆"的死锁 ----
        26.5 V：只置 FLT_HW_OV（不参与跳闸），PWM 必须保持才能继续 1 A 泄放；

@@ -6,7 +6,7 @@
   */
 #include "i2c_guard.h"
 
-#define I2C_TX_TIMEOUT_MS   I2C_TIMEOUT_MS      /* 单次传输基础超时（params.h） */
+#define I2C_TX_TIMEOUT_MS   I2C_TIMEOUT_MS      /* 单次传输基础超时（parameter.h） */
 #define I2C_FAIL_LIMIT      I2C_FAIL_MAX        /* 连续失败多少次判离线 */
 
 static volatile uint8_t  Offline;

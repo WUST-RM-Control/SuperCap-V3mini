@@ -72,3 +72,18 @@ compile_commands.json
 desktop.ini
 Thumbs.db
 .DS_Store
+*.zip
+
+# ---------- AI / 智能体工具 ----------
+# 注意：.agents/（EmberProbe 技能库）是团队共享的，**必须入库**，不要加进这里。
+# 下面这些是本机运行时缓存/个人 Agent 配置，换台机器就失效：
+.emberprobe-cubemx-audit/
+.cache_sym.json
+.dsh/
+.claude/
+.cursor/
+.copilot/
+.aider*
+CLAUDE.md
+.cursorrules
+

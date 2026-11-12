@@ -8,7 +8,7 @@
 #define __CTRL_CORE_H
 
 #include "main.h"
-#include "params.h"
+#include "parameter.h"
 
 typedef enum
 {

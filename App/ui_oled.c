@@ -24,7 +24,7 @@
 
 uint8_t UI_OLED_Online;
 
-#define OLED_PAGE_NUM   8u
+/* OLED_PAGE_NUM 见 parameter.h */
 
 static volatile uint8_t RefreshReq;
 static uint16_t ProbeTimer;      /* 离线探测计时（10 Hz 节拍） */
@@ -228,10 +228,71 @@ static void UI_Schematic(void)
     OLED_DrawCircle(67u, 29u, 2u, OLED_UNFILLED);
     OLED_DrawCircle(72u, 29u, 2u, OLED_UNFILLED);
     OLED_DrawLine(74u, 29u, 76u, 29u);
+}
 
-    /* 引出线，指向左右两侧数据列 */
-    OLED_DrawLine(42u, 24u, 46u, 24u);
-    OLED_DrawLine(88u, 24u, 92u, 24u);
+/* ---- 故障符号 ----------------------------------------------------------
+   右下角不再打 16 位故障字的十六进制，而是按优先级拼 3 字符符号：
+     LCK 硬锁 / CAL 未标定 / OC 过流 / OV 过压 / HV 26.5V / TCK 节拍丢失 /
+     OFF 底盘离线 / SEN 传感器 / COM 通信
+   放不下时用末尾的 '+' 表示"还有"。正常显示 OK。 */
+typedef struct
+{
+    uint16_t    bit;
+    const char *sym;
+} UI_FltSym_t;
+
+static const UI_FltSym_t UI_FltTab[] =
+{
+    { FLT_LOCK,    "LCK" },   /* 只能断电，优先级最高 */
+    { FLT_CALIB,   "CAL" },
+    { FLT_OC,      "OC"  },
+    { FLT_OV,      "OV"  },
+    { FLT_HW_OV,   "HV"  },
+    { FLT_TICK,    "TCK" },
+    { FLT_OFFLINE, "OFF" },
+    { FLT_SENSOR,  "SEN" },
+    { FLT_COMM,    "COM" },
+};
+
+static void UI_FaultStr(uint16_t f, char *out, uint8_t max)
+{
+    uint8_t i, len = 0, first = 1, trunc = 0;
+    const char *s;
+    uint8_t sl, need;
+
+    out[0] = '\0';
+    if (f == 0u)
+    {
+        out[0] = 'O'; out[1] = 'K'; out[2] = '\0';
+        return;
+    }
+
+    for (i = 0u; i < (uint8_t)(sizeof(UI_FltTab) / sizeof(UI_FltTab[0])); i++)
+    {
+        if ((f & UI_FltTab[i].bit) == 0u) { continue; }
+
+        s  = UI_FltTab[i].sym;
+        sl = 0u;
+        while (s[sl] != '\0') { sl++; }
+
+        need = (uint8_t)(sl + (first ? 0u : 1u));
+        if ((uint8_t)(len + need) > max)
+        {
+            trunc = 1u;
+            break;
+        }
+
+        if (!first) { out[len++] = '+'; }
+        while (*s != '\0') { out[len++] = *s++; }
+        first = 0u;
+    }
+
+    if (trunc)
+    {
+        if (len < max)      { out[len++] = '+'; }   /* 还有没显示出来的 */
+        else if (len > 0u)  { out[len - 1u] = '+'; }
+    }
+    out[len] = '\0';
 }
 
 /* ---- 渲染 -------------------------------------------------------------- */
@@ -246,11 +307,12 @@ static void UI_Schematic(void)
   *    y20   A 侧：电压 / 电流 / 功率（左列 x=6）
   *    y20   B 侧：电压 / 电流 / 功率（右列 x=92）
   *    y47   A / B 占空比条（放在各自数据列正下方，位置即归属）
-  *    y56   状态 / 故障字 / 底盘功率
+  *    y56   状态 + 故障符号（左，x=0）；底盘功率（右，x=74）
   */
 void UI_OLED_Render(void)
 {
     uint16_t f = Protect_Get();
+    char     fs[10];
 
     OLED_Clear();                       /* 整屏重画，避免短字符串留下残字 */
 
@@ -277,7 +339,8 @@ void UI_OLED_Render(void)
     UI_Bar(6u,  47u, 36u, Show.D_A);
     UI_Bar(92u, 47u, 36u, Show.D_B);
 
-    /* ---- 底部：状态 / 故障字 / 底盘功率 ---- */
-    OLED_Printf(0, 56, OLED_6X8, "S%d  F%02X  Pc%+5.1fW",
-                (int)Ctrl.State, (unsigned)f, Show.P_Cha);
+    /* ---- 底部：状态 + 故障符号（左） / 底盘功率（右） ---- */
+    UI_FaultStr(f, fs, (uint8_t)(sizeof(fs) - 1u));
+    OLED_Printf(0, 56, OLED_6X8, "S%d %s", (int)Ctrl.State, fs);
+    OLED_Printf(74, 56, OLED_6X8, "Pc%+5.1fW", Show.P_Cha);
 }

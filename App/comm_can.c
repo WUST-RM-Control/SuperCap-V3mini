@@ -16,9 +16,8 @@ static uint8_t Can_RxData[8];
    总线上没有任何节点 ACK：
      - AutoRetransmission=ENABLE -> 同一帧无限重发 -> 3 格 TX 队列很快堵死；
      - TEC 涨过 256 -> bus-off，M_CAN 停在 INIT，**必须软件清 INIT 才能恢复**。
-   所以这里周期性看 PSR / 队列，异常持续 CAN_TRIP_MS 就做一次 Stop+Start 复位。*/
-#define CAN_TRIP_MS     100u    /* 连续异常这么久触发一次自愈 */
-#define CAN_RETRY_MS    200u    /* 两次自愈的最小间隔，不在坏总线上狂刷 */
+   所以这里周期性看 PSR / 队列，异常持续 CAN_TRIP_MS 就做一次 Stop+Start 复位。
+   （CAN_TRIP_MS / CAN_RETRY_MS 在 parameter.h）*/
 
 static volatile uint8_t Can_Online = 1u;   /* 0 = 总线异常，暂停排队 */
 static uint8_t  Can_Bad;
@@ -115,9 +114,17 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
 
 void Comm_Can_Send_Feedback(void)
 {
-    /* 与旧固件逐字节一致：State | V_Cap*100 (LE) | P_Ref*10 | P_Cha*10，共 7 字节 + 1 字节填充 */
+    /* 与旧固件逐字节一致的前 7 字节 + 新增第 8 字节状态/故障：
+       0      State(Enable 0/1)
+       1-2    V_Cap  x100   (LE)
+       3-4    P_Ref  x10    (LE，负值截 0)
+       5-6    P_Cha  x10    (LE，负值截 0)
+       7      bit0-2 Ctrl.State | bit3 LCK | bit4 CAL | bit5 OC | bit6 OV/HV | bit7 其它
+    */
     uint8_t  buf[8] = {0, 0, 0, 0, 0, 0, 0, 0};
     uint16_t v, pr, pc;
+    uint16_t f;
+    uint8_t  st;
     FDCAN_TxHeaderTypeDef hdr;
 
     /* ---- 队列保护 ----
@@ -130,6 +137,12 @@ void Comm_Can_Send_Feedback(void)
     pr = (Smp.P_Ref > 0.0f) ? (uint16_t)(Smp.P_Ref * 10.0f) : 0u;
     pc = (Smp.P_Cha > 0.0f) ? (uint16_t)(Smp.P_Cha * 10.0f) : 0u;
 
+    /* ---- 第 8 字节：状态 + 故障汇总 ----
+       状态用 3 位（0=INIT 1=IDLE 2=SOFT_START 3=RUN 4=FAULT）；
+       故障按"能不能自己恢复/够不够严重"分 5 组，保证任何一个故障都至少有一个位置位。 */
+    f  = Protect_Get();
+    st = (uint8_t)((uint8_t)Ctrl.State & 0x07u);
+
     buf[0] = Ctrl.Enable_Flag;           /* 与旧固件一致：0/1 表示是否使能 */
     buf[1] = (uint8_t)(v  & 0xFFu);
     buf[2] = (uint8_t)(v  >> 8);
@@ -137,7 +150,13 @@ void Comm_Can_Send_Feedback(void)
     buf[4] = (uint8_t)(pr >> 8);
     buf[5] = (uint8_t)(pc & 0xFFu);
     buf[6] = (uint8_t)(pc >> 8);
-    /* buf[7] 保持 0 填充 */
+
+    buf[7] = st;
+    if (f & FLT_LOCK)                              { buf[7] |= 0x08u; }
+    if (f & FLT_CALIB)                             { buf[7] |= 0x10u; }
+    if (f & FLT_OC)                                { buf[7] |= 0x20u; }
+    if (f & (FLT_OV | FLT_HW_OV))                  { buf[7] |= 0x40u; }
+    if (f & (FLT_OFFLINE | FLT_TICK | FLT_COMM | FLT_SENSOR)) { buf[7] |= 0x80u; }
 
     hdr.Identifier          = CAP_CAN_TX_ID;
     hdr.IdType              = FDCAN_STANDARD_ID;

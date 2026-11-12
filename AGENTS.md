@@ -44,7 +44,7 @@ Program Size: Code=xxxxx RO-data=xxxx RW-data=xx ZI-data=xxxx
 > （`57132 / 2888 / 28 / 5140`）。
 > 注：2026-10-27 用 CubeMX 重新生成后 HAL 升到 **1.2.7**，链接脚本换成
 > `MDK-ARM/stm32g474xx_flash.sct`（与原 `SuperCapV3/SuperCapV3.sct` 内存布局一致）。
-> Code 大幅变化时先确认是不是误改了 `App/params.h` 的常量或漏登记 `uvprojx` 里的文件。
+> Code 大幅变化时先确认是不是误改了 `App/parameter.h` 的常量或漏登记 `uvprojx` 里的文件。
 > 参数改完建议跑 `python Tools/check_params.py`（24 条静态约束 + `.ioc`/生成代码一致性），
 > 环参数验证跑 `python Tools/sim_ctrl.py`。
 >
@@ -55,7 +55,8 @@ Program Size: Code=xxxxx RO-data=xxxx RW-data=xx ZI-data=xxxx
 > 进不了 `.ioc` 的只有：I2C 引脚内部上拉（CubeMX 强制 NOPULL）、HRTIM 比较值预载、
 > ADC DMA 长度（运行时参数）。
 > 过流保护**不再用 ADC 模拟看门狗**（写入时机容易被静默跳过），改在 `protect.c`
-> 用 21.25 kHz 软件限流 + 持续越限跳闸，阈值全在 `App/params.h`。
+> 用 21.25 kHz 软件限流 + 持续越限跳闸，阈值全在 `App/parameter.h`；两级保护各有开关
+> `CFG_OC_LIMIT`（17.5 A 压制）/ `CFG_OC_PROTECT`（18 A 跳闸），台架可单独关，上车都必须是 1。
 
 退出码：`0` = 成功；非 0 通常是错误数/警告数，或 1 = 警告、2 = 错误（以日志为准）。
 
@@ -69,7 +70,8 @@ Start-Process -FilePath 'E:\Embeded\Keil_v5\UV4\UV4.exe' `
 ## 5. 代码修改约定
 
 - 应用层在 [`App/`](App/)（`Program/` 已在控制软件重写中删除）：
-  - `params.h` —— **所有可调参数的唯一来源**，改阈值只改这里；
+  - `parameter.h` —— **所有可调参数的唯一来源**（含全部 `CFG_*` 开关），
+    改阈值/开关只改这里；`Tools/check_params.py` 解析的也是它；
   - `ctrl_core.c` —— 三环级联（缓冲环 / 功率环 / 电流环）+ 电压管理；
   - `modulator.c` —— `u → D_A/D_B`，保证 `V_L = u·V_A`；
   - `sample.c` —— ADC/DMA 16 点均值、换算、`I_L` 重构、ADC/DMA 中断入口；
@@ -92,8 +94,14 @@ Start-Process -FilePath 'E:\Embeded\Keil_v5\UV4\UV4.exe' `
   FDCAN 会 bus-off + TX 队列堵死。`Comm_Can_Monitor()`（主循环）监视 `PSR.BO/EP` 与
   TX 队列，异常持续 100 ms 就 `Stop+Start` 一次（≤5 次/s），异常期间不同队列里塞帧；
 - 独立看门狗：1 s，**在 1 kHz 中断里喂**（主循环卡住不复位），调试器 halt 时冻结；
+- **未标定报警**：`calib.c` 按芯片 UID 查标定表，查不到就置 `Calib_Found=0`
+  → `FLT_CALIB(0x0100)`（OLED 底部显示 **"S1 CAL"**）+ **红灯常亮**；`CFG_CALIB_REQUIRED=1`
+  （默认）时不标不许使能、PWM 一直关；新增板子要把 UID 和系数加进 `calib.c` 的 switch；
 - 过流保护：**ADC 模拟看门狗已移除**，改 21.25 kHz 软件限流
-  （`I_LIM_SOFT`=15 A 压制占空比 / `OC_TRIP_A`=16.5 A 持续 `OC_TRIP_TICKS` 拍才跳闸），
+  （`I_LIM_SOFT`=17.5 A 压制占空比 / `OC_TRIP_A`=18 A 持续 `OC_TRIP_TICKS` 拍才跳闸；
+  期望上限是 `I_B_MAX`=15 A（电容侧），限流点取的是电感/传感器的硬件上限，两者不派生；
+  ADC 码值饱和旁路已于 2026-11-12 删除 —— `OC_TRIP_A` 由 A5 保证落在 INA240 保证量程内，
+  削顶后的读数必然越限，不会漏跳），
   调试 CSV 的 `Lim` 列就是限流状态；
 - 控制节拍心跳 `IsrTick` **允许自然回绕**（饱和会误判丢拍，上电 3 s 锁死，已修）；
   丢拍现在是**活故障**，节拍恢复即自动清除；
