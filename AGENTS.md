@@ -91,8 +91,12 @@ Start-Process -FilePath 'E:\Embeded\Keil_v5\UV4\UV4.exe' `
 - 控制软件重写 **P0 已完成**（2026-10-27）：`App/` 层落地，`Program/` 删除，编译 0E0W；
 - 通信看门狗：500 ms 无控制帧关 PWM（**不再自复位**，见 `CFG_RESET_ON_COMM_LOSS`）；
 - **CAN 总线自愈**：收发器（TJA1044）VCC 是 5 V，低压/上电顺序不当时总线无 ACK，
-  FDCAN 会 bus-off + TX 队列堵死。`Comm_Can_Monitor()`（主循环）监视 `PSR.BO/EP` 与
-  TX 队列，异常持续 100 ms 就 `Stop+Start` 一次（≤5 次/s），异常期间不同队列里塞帧；
+  FDCAN 会 bus-off + TX 队列堵死。`Comm_Can_Monitor()` 现在跑在 **100 Hz 任务里**
+  （与发送同一上下文，Stop/Start 不会和入队抢外设；主循环卡住也照样自愈），监视
+  `PSR.BO/EP`、TX 队列满、以及"`CAN_STALL_MS` 没有成功入队"，任一异常持续
+  `CAN_TRIP_MS` 就 `Stop+Start`（最小间隔 `CAN_RETRY_MS`）；**重启后立刻重新允许发送**
+  —— TEC 只有发成功才会衰减，闸着发送就永远恢复不了。诊断计数：
+  `Can_RecoverCnt` / `Can_TxFail` / `Can_TxSkip`；
 - 独立看门狗：1 s，**在 1 kHz 中断里喂**（主循环卡住不复位），调试器 halt 时冻结；
 - **未标定报警**：`calib.c` 按芯片 UID 查标定表，查不到就置 `Calib_Found=0`
   → `FLT_CALIB(0x0100)`（OLED 底部显示 **"S1 CAL"**）+ **红灯常亮**；`CFG_CALIB_REQUIRED=1`

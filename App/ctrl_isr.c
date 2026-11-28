@@ -266,6 +266,11 @@ void Ctrl_Tick_1ms(void)
             Ctrl_Set_Enable(0);
         }
 
+        /* CAN 自愈放在这里，而不是主循环：
+           ① 和发送（下面一行）同一上下文，Stop/Start 不会和入队打架；
+           ② 主循环被 OLED/打印拖住时，自愈也不会停。
+           重启后它会立刻允许发送，总线上有成功帧 TEC 才能衰减、EP/BO 才会清。 */
+        Comm_Can_Monitor();
         Comm_Can_Send_Feedback();
     }
 

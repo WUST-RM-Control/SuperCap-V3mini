@@ -19,16 +19,22 @@ static uint8_t Can_RxData[8];
    所以这里周期性看 PSR / 队列，异常持续 CAN_TRIP_MS 就做一次 Stop+Start 复位。
    （CAN_TRIP_MS / CAN_RETRY_MS 在 parameter.h）*/
 
-static volatile uint8_t Can_Online = 1u;   /* 0 = 总线异常，暂停排队 */
+static volatile uint8_t Can_Online = 1u;   /* 0 = 总线异常，暂停排队（重启后立刻置 1） */
 static uint8_t  Can_Bad;
 static uint32_t Can_BadSince;
 static uint32_t Can_LastTry;
-static uint16_t Can_RecoverCnt;            /* 自愈次数（调试用） */
+static uint32_t Can_LastOk;                /* 最近一次成功入队的时刻 */
+
+volatile uint16_t Can_RecoverCnt;          /* 自愈次数（调试用） */
+volatile uint16_t Can_TxFail;              /* AddMessage 入队失败次数 */
+volatile uint16_t Can_TxSkip;              /* 被"离线 / 队列满"挡下的次数 */
 
 /**
   * @brief 把 FDCAN 从 bus-off / 错误态拉回来
-  *        Stop() 置 CCCR.INIT（M_CAN 的 bus-off 恢复就是这个动作），
-  *        Start() 再清 INIT；随后取消队列里残留的发送请求。
+  *
+  *  **重启后必须马上允许发送**（Can_Online = 1）：M_CAN 的 TEC 只有在
+  *  "成功发出去一帧" 之后才会下降，EP/BO 才会清。如果重启后还把发送闸着，
+  *  总线上永远没有成功的帧 —— 就再也恢复不了（死锁）。
   */
 static void Comm_Can_Restart(void)
 {
@@ -38,38 +44,50 @@ static void Comm_Can_Restart(void)
     (void)HAL_FDCAN_AbortTxRequest(&hfdcan2,
                                    FDCAN_TX_BUFFER0 | FDCAN_TX_BUFFER1 | FDCAN_TX_BUFFER2);
 
+    Can_Bad      = 0u;
+    Can_BadSince = 0u;
+    Can_Online   = 1u;                 /* 立刻重试，别让 TEC 停在没法衰减的状态 */
+    Can_LastOk   = HAL_GetTick();
+    Can_LastTry  = HAL_GetTick();
+
     if (Can_RecoverCnt < 0xFFFFu) { Can_RecoverCnt++; }
 }
 
+/**
+  * @brief 总线自愈，100 Hz 调用（与发送同一上下文，避免 Stop/Start 和入队打架）
+  *
+  *  三类异常都走同一个"重启"出口：
+  *    1) PSR.BO / PSR.EP      —— bus-off / error-passive
+  *    2) TX 队列满            —— 没人 ACK，帧在队列里无限重发
+  *    3) 超过 CAN_STALL_MS 没有成功入队过 —— 兜底（含 AddMessage 一直失败）
+  *  条件成立后先观察 CAN_TRIP_MS，再按 CAN_RETRY_MS 的节奏重启，不会狂刷。
+  */
 void Comm_Can_Monitor(void)
 {
     uint32_t psr = hfdcan2.Instance->PSR;
+    uint32_t now = HAL_GetTick();
     uint8_t  bad = 0u;
 
-    if ((psr & FDCAN_PSR_BO) != 0u)                        { bad = 1u; }  /* bus-off */
-    else if ((psr & FDCAN_PSR_EP) != 0u)                   { bad = 1u; }  /* error passive */
-    else if (HAL_FDCAN_GetTxFifoFreeLevel(&hfdcan2) == 0u) { bad = 1u; }  /* 队列堵死 */
+    if ((psr & (FDCAN_PSR_BO | FDCAN_PSR_EP)) != 0u)  { bad = 1u; }
+    if (HAL_FDCAN_GetTxFifoFreeLevel(&hfdcan2) == 0u) { bad = 1u; }
+    if ((uint32_t)(now - Can_LastOk) >= CAN_STALL_MS) { bad = 1u; }
 
-    if (bad)
+    if (!bad)
     {
-        if (!Can_Bad) { Can_Bad = 1u; Can_BadSince = HAL_GetTick(); }
-        Can_Online = 0u;
-    }
-    else
-    {
-        Can_Bad    = 0u;
-        Can_Online = 1u;
+        Can_Bad      = 0u;
+        Can_BadSince = 0u;
+        Can_Online   = 1u;
         hfdcan2.ErrorCode = HAL_FDCAN_ERROR_NONE;   /* 错误位是粘性的，正常时清掉 */
+        return;
     }
 
-    if (Can_Bad &&
-        ((uint32_t)(HAL_GetTick() - Can_BadSince) >= CAN_TRIP_MS) &&
-        ((uint32_t)(HAL_GetTick() - Can_LastTry)  >= CAN_RETRY_MS))
-    {
-        Can_LastTry = HAL_GetTick();
-        Can_Bad     = 0u;          /* 下一轮重新评估 */
-        Comm_Can_Restart();
-    }
+    Can_Online = 0u;
+    if (!Can_Bad) { Can_Bad = 1u; Can_BadSince = now; return; }   /* 先观察一段 */
+
+    if ((uint32_t)(now - Can_BadSince) < CAN_TRIP_MS) { return; }
+    if ((uint32_t)(now - Can_LastTry)  < CAN_RETRY_MS) { return; }
+
+    Comm_Can_Restart();
 }
 
 uint8_t Comm_Can_Is_Online(void)
@@ -95,6 +113,12 @@ void Comm_Can_Init(void)
 
     (void)HAL_FDCAN_ActivateNotification(&hfdcan2, FDCAN_IT_RX_FIFO0_NEW_MESSAGE, 0);
     (void)HAL_FDCAN_Start(&hfdcan2);
+
+    Can_Online  = 1u;
+    Can_Bad     = 0u;
+    Can_BadSince = 0u;
+    Can_LastOk  = HAL_GetTick();
+    Can_LastTry = HAL_GetTick();
 }
 
 void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
@@ -128,10 +152,15 @@ void Comm_Can_Send_Feedback(void)
     FDCAN_TxHeaderTypeDef hdr;
 
     /* ---- 队列保护 ----
-       总线异常（典型：5V 还没上电、没人 ACK）时不要再往队列里塞帧：
-       塞满后每笔都是 HAL_ERROR，而且会一直占着队列不放。 */
-    if (!Can_Online)  { return; }
-    if (HAL_FDCAN_GetTxFifoFreeLevel(&hfdcan2) == 0u) { return; }
+       总线异常（典型：5V 还没上电、没人 ACK）时不要往队列里塞帧：
+       塞满后每笔都是 HAL_ERROR，而且会一直占着队列不放。
+       注意这只是"暂时不塞"，monitor 重启后会把 Can_Online 置回 1。 */
+    if (!Can_Online)  { if (Can_TxSkip < 0xFFFFu) { Can_TxSkip++; } return; }
+    if (HAL_FDCAN_GetTxFifoFreeLevel(&hfdcan2) == 0u)
+    {
+        if (Can_TxSkip < 0xFFFFu) { Can_TxSkip++; }
+        return;
+    }
 
     v  = (uint16_t)(Smp.V_B * 100.0f);
     pr = (Smp.P_Ref > 0.0f) ? (uint16_t)(Smp.P_Ref * 10.0f) : 0u;
@@ -168,5 +197,12 @@ void Comm_Can_Send_Feedback(void)
     hdr.TxEventFifoControl  = FDCAN_NO_TX_EVENTS;
     hdr.MessageMarker       = 0;
 
-    (void)HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan2, &hdr, buf);
+    if (HAL_FDCAN_AddMessageToTxFifoQ(&hfdcan2, &hdr, buf) == HAL_OK)
+    {
+        Can_LastOk = HAL_GetTick();      /* 心跳：monitor 用它的陈旧程度判异常 */
+    }
+    else if (Can_TxFail < 0xFFFFu)
+    {
+        Can_TxFail++;                    /* 入队失败：让 Stall 超时去触发重启 */
+    }
 }

@@ -163,7 +163,8 @@
 #define CAP_CAN_RX_ID    0x30
 #define CAP_CAN_TX_ID    0x31
 #define CAN_TRIP_MS      100u           /* 总线异常持续 100 ms -> Stop+Start 自愈 */
-#define CAN_RETRY_MS     200u
+#define CAN_RETRY_MS     200u           /* 两次自愈的最小间隔 */
+#define CAN_STALL_MS     1000u          /* 这么久没成功发出过帧 -> 判异常并重启 */
 #define TX_LINE_MAX      96u
 
 /* ======================== 工具宏 ======================== */

@@ -74,9 +74,10 @@ Thumbs.db
 .DS_Store
 *.zip
 
-# ---------- AI / 智能体工具 ----------
-# 注意：.agents/（EmberProbe 技能库）是团队共享的，**必须入库**，不要加进这里。
-# 下面这些是本机运行时缓存/个人 Agent 配置，换台机器就失效：
+# ---------- AI / 智能体工具（全部不入库） ----------
+# EmberProbe 技能库、CubeMX 请求缓存、符号缓存、各家 Agent 的本地配置。
+# 这些是"给 AI 用的脚手架"，不是固件源码；换台机器/换个人就失效。
+.agents/
 .emberprobe-cubemx-audit/
 .cache_sym.json
 .dsh/

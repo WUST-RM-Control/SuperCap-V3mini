@@ -96,9 +96,8 @@ void App_Loop(void)
     UI_OLED_Loop();
     Debug_Loop();
 
-    /* CAN 总线自愈：低电压上电（收发器 5V 还没起来）时总线无 ACK，
-       FDCAN 会 bus-off / TX 队列堵死，这里自动 Stop+Start 拉回来。 */
-    Comm_Can_Monitor();
+    /* CAN 自愈已挪到 1 kHz 任务（ctrl_isr.c 的 100 Hz 分频，紧挨着发送的那一行）：
+       和发送同一上下文才不会和 Stop/Start 抢外设；主循环被 OLED 卡住时也照样自愈。 */
 }
 
 /**

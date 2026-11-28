@@ -22,7 +22,10 @@ typedef __PACKED_STRUCT
 
 void Comm_Can_Init(void);
 void Comm_Can_Send_Feedback(void);
-void Comm_Can_Monitor(void);      /* 主循环里反复调用：总线异常自动恢复 */
+void Comm_Can_Monitor(void);      /* 100 Hz 任务里调用：三类总线异常自动 Stop+Start */
 uint8_t Comm_Can_Is_Online(void); /* 1 = 总线正常（能收发） */
+
+/* 诊断计数（调试器直接读）：自愈次数 / 入队失败 / 被挡掉的发送 */
+extern volatile uint16_t Can_RecoverCnt, Can_TxFail, Can_TxSkip;
 
 #endif /* __COMM_CAN_H */
