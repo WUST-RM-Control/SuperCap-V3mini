@@ -13,7 +13,7 @@
   *  持续 OC_TRIP_TICKS 拍才判故障关断，阀值/回差全部在 parameter.h 里可调。
   *
   *  立即关断类：过流、母线过压、离线、传感器、节拍丢失
-  *  仅上报类  ：FLT_HW_OV（26.5V 物理极限）—— PWM 必须保持以继续 1A 泄放
+  *  仅上报类  ：FLT_HW_OV（CAP_V_MAX 物理极限）—— PWM 必须保持以继续 1A 泄放
   *
   *  过流两级各有一个开关（parameter.h）：CFG_OC_PROTECT 跳闸、CFG_OC_LIMIT 限流；
   *  那是台架诊断开关，默认 1，上车不许关。
@@ -175,12 +175,12 @@ void Protect_Fast(void)
 #endif
 
     /* ---- 过压：分两级，避免"关断导致泄放停摆"的死锁 ----
-       26.5 V：只置 FLT_HW_OV（不参与跳闸），PWM 必须保持才能继续 1 A 泄放；
-       26.8 V：最后防线，才真正关断 PWM。
-       如果 26.5 V 就直接关断，泄放随之停止，电压永远降不回 25.5 V，故障永远解不开。
+       V_HW_MAX（= CAP_V_MAX）：只置 FLT_HW_OV（不参与跳闸），PWM 必须保持才能继续 1 A 泄放；
+       V_HW_CUTOFF（+0.3 V）：最后防线，才真正关断 PWM。
+       如果在 V_HW_MAX 就直接关断，泄放随之停止，电压永远降不回 V_OV_UNLOCK，故障永远解不开。
 
        **必须防抖**：母线电容不可能在 1 拍(47us) 内跳几十伏，单拍越限只能是采样
-       毛刺（实测上电头一秒 V_B 通道读到 26.8V 以上四次，间隔~300ms）。 */
+       毛刺（实测上电头一秒 V_B 通道读到 V_HW_CUTOFF 以上四次，间隔~300ms）。 */
     if (Smp.V_A > SAFE_V_REF_MAX || Smp.V_B > V_HW_CUTOFF)
     {
         if (OvFastTicks < 0xFFFFu) { OvFastTicks++; }
@@ -265,7 +265,7 @@ void Protect_Slow(void)
     else
     {
         OvMs = 0;
-        if (Smp.V_A < SAFE_V_REF_CLR && Smp.V_B < 26.0f) { OvFlag = 0; }
+        if (Smp.V_A < SAFE_V_REF_CLR && Smp.V_B < (V_OV_TRIP - V_OV_HYST)) { OvFlag = 0; }
     }
     if (OvFlag)
     {

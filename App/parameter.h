@@ -14,6 +14,18 @@
 #ifndef __PARAMETER_H
 #define __PARAMETER_H
 
+/* ==================== ★ 电容组耐压（换电容组只改这一行）====================
+   填电容组允许的**最高电压**（物理极限）。下面所有充电/泄放/保护阈值都由它
+   按固定伏数裕量推出来，所以换 6 串 / 7 串 / 8 串电容组时只改这里：
+       6 串 4.25 V/串  -> 25.5 ~ 26.5
+       7 串 4.20 V/串  -> 29.4
+       8 串 4.20 V/串  -> 33.6
+   注意：
+     1) 改大后 V_A(24 V) 可能低于电容电压，调制器会长期工作在 boost 区，
+        要复核 D_B 范围和实际散热；
+     2) 能量上限 E_TGT/E_MAX 只跟电容容量有关，不随耐压自动变，换组要一起改。 */
+#define CAP_V_MAX        26.5f
+
 /* ======================== 硬件 ======================== */
 #define L_IND            10e-6f         /* L2 XAL1510-103MED 10 µH */
 #define R_DS_ON          6.6e-3f        /* BSC066N06NS @10V,25C（热 8.9 mΩ） */
@@ -88,17 +100,19 @@
 /* ======================== 电容电压 / 电流 ======================== */
 #define I_B_MAX          15.0f          /* A：RM 规则，充放对称 */
 
-#define V_CHG_MAX        25.5f          /* 正常充电调节点 */
+/* 以下阈值全部由 CAP_V_MAX 派生（见文件开头），裕量是固定伏数、不随耐压缩放 */
+#define V_HW_MAX         (CAP_V_MAX)            /* 物理极限：只上报 FLT_HW_OV，PWM 保持以继续泄放 */
+#define V_HW_CUTOFF      (CAP_V_MAX + 0.3f)     /* 最后防线：到这里才真正关 PWM */
+#define V_OV_TRIP        (CAP_V_MAX - 0.5f)     /* 过压跳闸点 */
+#define V_CHG_REGEN      (CAP_V_MAX - 0.6f)     /* 动能回收放宽点 */
+#define V_OV_UNLOCK      (CAP_V_MAX - 1.0f)     /* 泄放到此电压自动解锁高压故障 */
+#define V_CHG_MAX        (CAP_V_MAX - 1.0f)     /* 正常充电调节点 */
+
+#define V_OV_HYST        0.2f
 #define V_TAP_CHG        1.0f           /* 充电电流在此带宽内线性收窄 */
-#define V_CHG_REGEN      25.9f          /* 动能回收放宽点 */
 #define V_TAP_REGEN      0.4f
 #define V_DIS_MIN        8.0f           /* 低于此值禁止放电，只做 I_PRE 预充 */
 #define V_TAP_DIS        1.5f
-#define V_OV_TRIP        26.0f
-#define V_OV_HYST        0.2f
-#define V_HW_MAX         26.5f          /* 物理极限：只上报 FLT_HW_OV，PWM 保持以继续泄放 */
-#define V_HW_CUTOFF      26.8f          /* 最后防线：到这里才真正关 PWM（26.5 只锁存+泄放） */
-#define V_OV_UNLOCK      25.5f          /* 泄放到此电压自动解锁 26.5 V 故障 */
 #define I_DUMP           1.0f           /* 泄放电流 */
 #define I_PRE            2.0f           /* 深放电恒流预充 */
 

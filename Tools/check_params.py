@@ -61,7 +61,14 @@ def near(a, b, tol):
 # ---------------- 1. 电压四阈值必须严格递增 ----------------
 v = [val('V_DIS_MIN'), val('V_CHG_MAX'), val('V_CHG_REGEN'), val('V_OV_TRIP'), val('V_HW_MAX')]
 chk('A1', all(v[i] < v[i + 1] for i in range(4)),
-    '电压阈值递增', ' '.join('%.2f' % x for x in v) + '  (8 < 25.5 < 25.9 < 26 < 26.5)')
+    '电压阈值递增', ' '.join('%.2f' % x for x in v) + '  (V_DIS_MIN < V_CHG_MAX < V_CHG_REGEN < V_OV_TRIP < V_HW_MAX)')
+
+# ---------------- 27. 电容组耐压取值合理 ----------------
+# 所有电容侧阈值都由 CAP_V_MAX 派生；这里只拦"填错量级"（比如 2.65 或 265）。
+chk('A27', 10.0 <= val('CAP_V_MAX') <= 40.0,
+    'CAP_V_MAX 在合理区间（10~40 V）',
+    'CAP_V_MAX=%.2f V -> V_CHG_MAX=%.2f / V_OV_TRIP=%.2f / V_HW_MAX=%.2f'
+    % (val('CAP_V_MAX'), val('V_CHG_MAX'), val('V_OV_TRIP'), val('V_HW_MAX')))
 
 # ---------------- 2. 放电 taper 与充电 taper 不重叠 ----------------
 chk('A2', val('V_DIS_MIN') + val('V_TAP_DIS') < val('V_CHG_MAX') - val('V_TAP_CHG'),

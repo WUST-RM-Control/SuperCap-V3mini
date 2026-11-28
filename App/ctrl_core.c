@@ -188,15 +188,15 @@ void Ctrl_Step(float Ts)
             if (i_b_ref > 0.0f) { lim = I_B_MAX * (Ctrl.Regen ? k_regen : k_norm); }
             else                { lim = I_B_MAX * k_dis; }
 
-            /* 超压：26.0 触发 / 25.8 释放 */
+            /* 超压：V_OV_TRIP 触发 / 回差 V_OV_HYST 释放 */
             if      (v_b >= V_OV_TRIP)              { Ctrl.Ov = 1; }
             else if (v_b <  V_OV_TRIP - V_OV_HYST)  { Ctrl.Ov = 0; }
 
-            /* 物理极限：26.5 锁存 / 25.5 解锁 */
+            /* 物理极限：V_HW_MAX 锁存 / V_OV_UNLOCK 解锁 */
             if      (v_b >= V_HW_MAX)               { Ctrl.HwOv = 1; }
             else if (v_b <= V_OV_UNLOCK)            { Ctrl.HwOv = 0; }
 
-            /* 主动泄放：ov 与 hw_ov 共同驱动（hw_ov 必须灌放到 25.5 才停） */
+            /* 主动泄放：ov 与 hw_ov 共同驱动（hw_ov 必须灌放到 V_OV_UNLOCK 才停） */
             if (Ctrl.Ov || Ctrl.HwOv)
             {
                 lim      = I_DUMP;
