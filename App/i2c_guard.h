@@ -17,7 +17,7 @@
 #define __I2C_GUARD_H
 
 #include "main.h"
-#include "params.h"
+#include "parameter.h"
 
 void    I2C_Guard_Init(void);                 /* 内部上拉 + DMA/I2C 中断注册，清统计 */
 uint8_t I2C_Guard_Send(uint16_t addr, const uint8_t *buf, uint16_t len);  /* DMA 异步；0 = 已发起 */

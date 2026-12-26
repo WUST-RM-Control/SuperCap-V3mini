@@ -8,7 +8,7 @@
 #define __COMM_UART_H
 
 #include "main.h"
-#include "params.h"
+#include "parameter.h"
 
 void Comm_Uart_Init(void);
 

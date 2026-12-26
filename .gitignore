@@ -72,3 +72,19 @@ compile_commands.json
 desktop.ini
 Thumbs.db
 .DS_Store
+*.zip
+
+# ---------- AI / 智能体工具（全部不入库） ----------
+# EmberProbe 技能库、CubeMX 请求缓存、符号缓存、各家 Agent 的本地配置。
+# 这些是"给 AI 用的脚手架"，不是固件源码；换台机器/换个人就失效。
+.agents/
+.emberprobe-cubemx-audit/
+.cache_sym.json
+.dsh/
+.claude/
+.cursor/
+.copilot/
+.aider*
+CLAUDE.md
+.cursorrules
+

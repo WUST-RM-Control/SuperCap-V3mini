@@ -79,8 +79,8 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 }
 
 /* printf 重定向（保留接口）：行缓冲，遇 '\n' 或写满才起一次 DMA。
-   上一行未发完时本轮到字符直接丢弃 —— 调试输出不得阻塞主循环。 */
-#define TX_LINE_MAX     96u
+   上一行未发完时本轮到字符直接丢弃 —— 调试输出不得阻塞主循环。
+   TX_LINE_MAX 在 parameter.h。 */
 static uint8_t  TxLine[TX_LINE_MAX];
 static uint16_t TxLineLen;
 

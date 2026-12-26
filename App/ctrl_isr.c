@@ -23,9 +23,7 @@
 
 static volatile uint8_t Ctrl_Isr_Enabled;
 
-/* 分频计数 */
-#define DIV_ENERGY   128u     /* 21.25 kHz / 128 = 166 Hz */
-
+/* 分频计数：DIV_ENERGY 见 parameter.h */
 static uint16_t DivEnergy;
 static uint8_t  PwmApplied;   /* 上一次的 PWM 输出状态 */
 
@@ -68,7 +66,7 @@ static void Ctrl_Tick_Watchdog(void)
         return;
     }
 
-    if (++lost >= 5u)   /* 连续 5 ms 没有控制中断 */
+    if (++lost >= (uint8_t)TICK_LOST_MS)   /* 连续 TICK_LOST_MS 没有控制中断 */
     {
         lost = 0;
         if (PwmApplied) { HRTIM_Output_Disable(); PwmApplied = 0; }
@@ -76,7 +74,7 @@ static void Ctrl_Tick_Watchdog(void)
         Ctrl.State = ST_FAULT;
         Protect_Set_TickLost(1);
 
-        if (++retry >= (uint8_t)(TICK_RECOVER_MS / 5u))
+        if (++retry >= (uint8_t)(TICK_RECOVER_MS / TICK_LOST_MS))
         {
             retry = 0;
             Modulator_Apply(Ctrl.D_A, Ctrl.D_B);   /* 重写 ADC 触发点 CMP4 */
@@ -141,7 +139,8 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
 
 /**
   * @brief 灯语（与旧版一致）
-  *        红常亮 = 过流/过压/传感器锁存；蓝闪 = 底盘离线；绿闪 = 未使能；同步 1 Hz = 正常
+  *        红常亮 = 过流/过压/传感器锁存/未标定；蓝闪 = 底盘离线；绿闪 = 未使能；
+  *        同步 1 Hz = 正常
   */
 static void Ctrl_LED_Update(void)
 {
@@ -149,7 +148,7 @@ static void Ctrl_LED_Update(void)
     uint16_t f = Protect_Get();
     uint8_t  s;
 
-    if      (f & (FLT_OC | FLT_OV | FLT_SENSOR)) { s = 3u; }
+    if      (f & (FLT_OC | FLT_OV | FLT_SENSOR | FLT_CALIB)) { s = 3u; }
     else if (f & FLT_OFFLINE)                    { s = 2u; }
     else if (!Ctrl.Enable_Flag)                  { s = 1u; }
     else                                         { s = 0u; }
@@ -256,17 +255,22 @@ void Ctrl_Tick_1ms(void)
 
     /* ---- 100 Hz ---- */
     T_10ms++;
-    if (T_10ms >= 10u)
+    if (T_10ms >= (uint16_t)TASK_10MS_DIV)
     {
         T_10ms = 0;
 
-        /* 通信看门狗：500 ms 无合法帧则清使能 */
+        /* 通信看门狗：COMM_TIMEOUT_MS 无合法帧则清使能 */
         if (Ctrl_CommCooldown < 0xFFFFu) { Ctrl_CommCooldown++; }
-        if (Ctrl_CommCooldown >= (uint16_t)(COMM_TIMEOUT_MS / 10u))
+        if (Ctrl_CommCooldown >= (uint16_t)(COMM_TIMEOUT_MS / TASK_10MS_DIV))
         {
             Ctrl_Set_Enable(0);
         }
 
+        /* CAN 自愈放在这里，而不是主循环：
+           ① 和发送（下面一行）同一上下文，Stop/Start 不会和入队打架；
+           ② 主循环被 OLED/打印拖住时，自愈也不会停。
+           重启后它会立刻允许发送，总线上有成功帧 TEC 才能衰减、EP/BO 才会清。 */
+        Comm_Can_Monitor();
         Comm_Can_Send_Feedback();
     }
 
@@ -283,7 +287,7 @@ void Ctrl_Tick_1ms(void)
 
     /* ---- 10 Hz ---- */
     T_100ms++;
-    if (T_100ms >= 100u)
+    if (T_100ms >= (uint16_t)TASK_100MS_DIV)
     {
         T_100ms = 0;
         LED_Flash_100ms_Loop();

@@ -8,7 +8,7 @@
 #define __MODULATOR_H
 
 #include "main.h"
-#include "params.h"
+#include "parameter.h"
 
 void  Modulator_Compute(float V_A, float V_B, float u, float *D_A, float *D_B);
 void  Modulator_Apply(float D_A, float D_B);   /* 写 CMP3/CMP4（预载，周期边界生效） */

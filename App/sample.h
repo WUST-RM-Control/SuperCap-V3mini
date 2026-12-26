@@ -8,7 +8,7 @@
 #define __SAMPLE_H
 
 #include "main.h"
-#include "params.h"
+#include "parameter.h"
 
 typedef struct
 {
@@ -35,8 +35,6 @@ typedef struct
     float I_A_Avg, I_B_Avg;
     float I_Ref_Avg, I_L_Avg;
     float P_Ref_Avg, P_A_Avg, P_B_Avg, P_Cha_Avg;
-
-    uint16_t sat;   /* 位掩码：某通道 ADC 码饱和 */
 } Sample_t;
 
 extern Sample_t Smp;

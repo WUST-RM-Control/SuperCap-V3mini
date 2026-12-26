@@ -591,6 +591,11 @@
               <FileType>1</FileType>
               <FilePath>..\App\debug.c</FilePath>
             </File>
+            <File>
+              <FileName>parameter.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\App\parameter.h</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

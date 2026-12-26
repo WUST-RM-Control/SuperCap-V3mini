@@ -8,7 +8,7 @@
 #define __CTRL_ISR_H
 
 #include "main.h"
-#include "params.h"
+#include "parameter.h"
 
 void Ctrl_Isr_Init(void);     /* 允许控制中断进入 */
 void Ctrl_Tick_1ms(void);     /* 由 TIM7 1 kHz 中断调用 */

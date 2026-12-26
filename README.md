@@ -125,7 +125,8 @@ D_B = (1−w)·c + w·(c−u)/r;
 | 通信丢失 | 500 ms 无合法帧 | 关 PWM 进 IDLE |
 
 > 过流保护**不用 ADC 模拟看门狗**：它需要在"无转换进行中"才能写入，时机稍错就静默失效（
-> 上机实测回读 `AWD1EN=0`）。现在最快一级是 21.25 kHz 软件限流，阈值全在 `params.h`。
+> 上机实测回读 `AWD1EN=0`）。现在最快一级是 21.25 kHz 软件限流，阈值全在 `parameter.h`，
+> 两级各有开关：`CFG_OC_LIMIT`（15 A 限流）、`CFG_OC_PROTECT`（16.5 A 跳闸）。
 
 同故障 10 s 内 3 次 → 永久锁存（只能断电）。独立看门狗 1 s，**在 1 kHz 中断里喂狗**（主循环卡住不复位），调试器 halt 时冻结。
 
@@ -133,7 +134,7 @@ D_B = (1−w)·c + w·(c−u)/r;
 
 ```
 App/                    应用层（不参与 CubeMX 生成）
-├── params.h            全部可调参数唯一来源 ★
+├── parameter.h         全部可调参数唯一来源（含所有 CFG_* 开关）★
 ├── app_main.c          初始化顺序、1 kHz 节拍、IWDG
 ├── ctrl_isr.c          21.25 kHz 控制中断 + 1 kHz 任务 + 节拍心跳
 ├── ctrl_core.c         三环 + 电压管理 + 状态机 ★
@@ -154,7 +155,7 @@ MDK-ARM/                Keil 工程
 
 ## 5. 参数
 
-**所有参数集中在 [`App/params.h`](App/params.h)**，改阈值只改这里。
+**所有参数集中在 [`App/parameter.h`](App/parameter.h)**，改阈值、开关只改这里。
 
 关键推导值（详见设计文档 §7）：
 
@@ -310,6 +311,6 @@ I = (raw × 3.3/4096 − 1.65) × 12.5 + I_Adjust
 
 - **改控制策略**：`ctrl_core.c` 的 `Ctrl_Step`（三环）与 `Ctrl_Loop_Energy`（缓冲环）；
 - **改调制**：`modulator.c` 的 `Modulator_Compute`，注意保持 `V_L = u·V_A` 这个恒等式，否则电流环增益会随工作点漂；
-- **改阈值/限流**：只改 `params.h`，改完跑 `Tools/check_params.py`；
+- **改阈值/限流**：只改 `parameter.h`，改完跑 `Tools/check_params.py`；
 - **改环参数**：先在 `Tools/sim_ctrl.py` 里改着跑，确认裕度和阶跃响应再烧板；
 - **协议扩展**（如加 CRC）需同步改上位机。

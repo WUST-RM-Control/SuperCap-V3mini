@@ -46,7 +46,7 @@ extern "C" {
 #include "stdio.h"
 
 /* ---- App 层（替代原 Program/） ---- */
-#include "params.h"
+#include "parameter.h"
 #include "app_main.h"
 #include "sample.h"
 #include "modulator.h"
