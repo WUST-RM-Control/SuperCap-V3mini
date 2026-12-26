@@ -11,7 +11,7 @@
 #include "parameter.h"
 
 /* 故障位 */
-#define FLT_OC       0x0001u   /* 过流：>=OC_TRIP_A 持续 4 拍
+#define FLT_OC       0x0001u   /* 过流：>=OC_TRIP_A 持续 OC_TRIP_TICKS 拍
                                   （CFG_OC_PROTECT=0 时该位不再置位） */
 #define FLT_OV       0x0002u   /* 母线过压 V_A > 32V */
 #define FLT_HW_OV    0x0004u   /* 电容物理极限 26.5V（仅上报，PWM 保持以继续泄放） */

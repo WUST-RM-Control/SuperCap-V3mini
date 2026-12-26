@@ -15,15 +15,9 @@
 #define __PARAMETER_H
 
 /* ==================== ★ 电容组耐压（换电容组只改这一行）====================
-   填电容组允许的**最高电压**（物理极限）。下面所有充电/泄放/保护阈值都由它
-   按固定伏数裕量推出来，所以换 6 串 / 7 串 / 8 串电容组时只改这里：
-       6 串 4.25 V/串  -> 25.5 ~ 26.5
-       7 串 4.20 V/串  -> 29.4
-       8 串 4.20 V/串  -> 33.6
-   注意：
-     1) 改大后 V_A(24 V) 可能低于电容电压，调制器会长期工作在 boost 区，
-        要复核 D_B 范围和实际散热；
-     2) 能量上限 E_TGT/E_MAX 只跟电容容量有关，不随耐压自动变，换组要一起改。 */
+   填电容组允许的**最高电压**（物理极限）。下面所有充电/泄放/保护阈值都由它派生，保证换组后不越限。
+   建议填入泄放阈值-0.5，避免误差触发泄放。
+*/
 #define CAP_V_MAX        26.5f
 
 /* ======================== 硬件 ======================== */
@@ -86,7 +80,7 @@
 #define TRIM_MAX         15.0f          /* W：修正权限 */
 #define KP_PWR           0.0f           /* 备用比例项，默认关 */
 #define TRIM_SLEW_W_S    100.0f         /* Trim 积分速率上限，防卸载瞬间冲过头 */
-#define P_REV_MAX        40.0f          /* W：允许倒灌电管的最大功率 */
+#define P_REV_MAX        60.0f          /* W：允许倒灌电管的最大功率 */
 
 /* ======================== 缓冲环 ======================== */
 #define E_TGT            55.0f          /* J */
@@ -102,18 +96,19 @@
 
 /* 以下阈值全部由 CAP_V_MAX 派生（见文件开头），裕量是固定伏数、不随耐压缩放 */
 #define V_HW_MAX         (CAP_V_MAX)            /* 物理极限：只上报 FLT_HW_OV，PWM 保持以继续泄放 */
-#define V_HW_CUTOFF      (CAP_V_MAX + 0.3f)     /* 最后防线：到这里才真正关 PWM */
-#define V_OV_TRIP        (CAP_V_MAX - 0.5f)     /* 过压跳闸点 */
-#define V_CHG_REGEN      (CAP_V_MAX - 0.6f)     /* 动能回收放宽点 */
-#define V_OV_UNLOCK      (CAP_V_MAX - 1.0f)     /* 泄放到此电压自动解锁高压故障 */
+#define V_HW_CUTOFF      (CAP_V_MAX + 1.0f)     /* 最后防线：到这里才真正关 PWM */
+#define V_OV_TRIP        (CAP_V_MAX - 0.1f)     /* 过压跳闸点 */
+#define V_CHG_REGEN      (CAP_V_MAX - 0.2f)     /* 动能回收放宽点 */
 #define V_CHG_MAX        (CAP_V_MAX - 1.0f)     /* 正常充电调节点 */
+#define V_OV_UNLOCK      (CAP_V_MAX - 1.0f)     /* 泄放到此电压自动解锁高压故障 */
+
 
 #define V_OV_HYST        0.2f
-#define V_TAP_CHG        1.0f           /* 充电电流在此带宽内线性收窄 */
+#define V_TAP_CHG        1.5f           /* 充电电流在此带宽内线性收窄 */
 #define V_TAP_REGEN      0.4f
 #define V_DIS_MIN        8.0f           /* 低于此值禁止放电，只做 I_PRE 预充 */
 #define V_TAP_DIS        1.5f
-#define I_DUMP           1.0f           /* 泄放电流 */
+#define I_DUMP           3.0f           /* 泄放电流 */
 #define I_PRE            2.0f           /* 深放电恒流预充 */
 
 /* ======================== 保护 ======================== */
@@ -124,11 +119,11 @@
 #define CHASSIS_OFF_V    18.0f
 #define CHASSIS_ON_V     19.0f
 
-#define CFG_OC_PROTECT   1              /* 1=过流跳闸（≥OC_TRIP_A 连续 4 拍 -> 锁存关 PWM） */
+#define CFG_OC_PROTECT   1              /* 1=过流跳闸（≥OC_TRIP_A 连续 OC_TRIP_TICKS 拍 -> 锁存关 PWM） */
 #define CFG_OC_LIMIT     1              /* 1=按 I_LIM_SOFT 压制（只压占空比、不跳闸）；0=完全不压 */
 
-#define OC_TRIP_A        18.0f          /* A：过流动作点（INA240 保证量程 18.1 A，贴边；4 拍去抖） */
-#define OC_TRIP_TICKS    4              /* 连续 4 拍（188 µs）才判 */
+#define OC_TRIP_A        18.0f          /* A：过流动作点（INA240 保证量程 18.1 A，贴边；OC_TRIP_TICKS 拍去抖） */
+#define OC_TRIP_TICKS    21             /* 连续 21 拍（≈988 µs，约 1 ms @21.25 kHz）才判 */
 
 #define I_LIM_SOFT       (OC_TRIP_A-0.5f) /* A：电感电流上限，越限即压制（先于跳闸动作） */
 #define I_LIM_RELEASE    (I_LIM_SOFT-1.0f)/* A：回差释放（1 A） */

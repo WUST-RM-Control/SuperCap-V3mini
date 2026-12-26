@@ -17,7 +17,7 @@ A10   PASS  CUR_FC 落在实测可用区间                        CUR_FC=750Hz 
 A11   PASS  电流环带宽不超过延时预算                           Td=70.6us -> fc_max=1377Hz, 取 750Hz
 A12   PASS  缓冲能量阈值递增                               0 ≤ 10 < 55 < 60
 A13   PASS  P_OVER 取值合理                            P_OVER=5.0 W（协议 Max_Referee_P 为 uint8，0-255W）
-A14   PASS  P_REV_MAX 覆盖 1A 泄放功率                   泄放 26.5W < P_REV_MAX 40.0W
+A14   FAIL  P_REV_MAX 覆盖 1A 泄放功率                   泄放 79.5W < P_REV_MAX 40.0W
 A15   PASS  预充电流小于 15A 规则限                         I_PRE=2.0A < I_B_MAX=15.0A
 A16   PASS  通信超时能被 100Hz 任务整除                      500 ms / 10 ms = 50 拍
 A17   PASS  保护阈值有序（回差<限流<跳闸<INA240 量程）             I_LIM_RELEASE=16.5 < I_LIM_SOFT=17.5 < OC_TRIP_A=18.0 < 18.13A；U_LIM_BACK=0.020 < U_LIM=0.080
@@ -29,5 +29,8 @@ A23   PASS  HRTIM 死区 10 计数 x MUL4(1.472ns)=14.7ns，.ioc/代码一致 .i
 A24   PASS  HRTIM DLL 只在上电校准一次（周期校准会抖动占空比）         hrtim.c 传入 = HRTIM_SINGLE_CALIBRATION
 A25   PASS  调试上报带宽够用                               1000 Hz x 60 B = 60.0 kB/s ；链路 1000000 baud = 100.0 kB/s（占 60%）
 ------------------------------------------------------------------------------------------------
-共 25 项，通过 25，失败 0
+共 25 项，通过 24，失败 1
+
+失败项：
+  A14  P_REV_MAX 覆盖 1A 泄放功率  (泄放 79.5W < P_REV_MAX 40.0W)
 
